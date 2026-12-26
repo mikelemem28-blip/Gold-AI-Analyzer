@@ -19,7 +19,12 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
 input,button{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin-top:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
 button{background:#d4a017;color:#111;border:0;font-weight:600}
 a{color:#d4a017}
-#chart{height:380px}
+#chart{height:420px}
+@media(min-width:900px){
+  main{margin:0;width:420px}
+  #chartcard{position:fixed;top:16px;left:468px;right:16px;bottom:16px;margin:0;display:flex;flex-direction:column}
+  #chart{flex:1;height:auto;min-height:0}
+}
 .tabs{display:flex;gap:8px}
 .tabs button{background:#1d1d1f;color:#eee;border:1px solid #444}
 .tabs button.on{background:#d4a017;color:#111;border-color:#d4a017}
@@ -48,7 +53,7 @@ a{color:#d4a017}
   <div class="row"><span>Last price</span><b id="price">-</b></div>
 </div>
 
-<div class="c">
+<div class="c" id="chartcard">
   <h2>Live chart</h2>
   <div class="tradingview-widget-container" id="chart"></div>
   <div class="m">Chart by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a>. Its price can differ slightly from the numbers here.</div>
@@ -167,6 +172,7 @@ function start(){
 
 $('save').onclick = () => { key = $('key').value.trim(); store.set(key); m15 = null; start(); };
 function showChart(symbol){
+  const height = $('chart').clientHeight || 420;
   const box = document.createElement('div');
   box.className = 'tradingview-widget-container__widget';
   box.style.height = '100%';
@@ -176,7 +182,7 @@ function showChart(symbol){
   script.textContent = JSON.stringify({
     symbol: symbol === 'BTC/USD' ? 'BITSTAMP:BTCUSD' : 'OANDA:XAUUSD',
     interval: '1', timezone: 'Asia/Singapore', theme: 'dark', style: '1',
-    autosize: true, allow_symbol_change: false
+    width: '100%', height: height, allow_symbol_change: false
   });
   $('chart').replaceChildren(box, script);
 }
