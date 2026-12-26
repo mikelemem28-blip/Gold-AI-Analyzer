@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gold Analyzer">
+<title>Gold Analyzer</title>
+<style>
+body{margin:0;background:#111;color:#eee;font-family:-apple-system,sans-serif}
+main{max-width:460px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px 32px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
+.c{background:#1d1d1f;border-radius:12px;padding:14px;margin-top:12px}
+.m{color:#999;font-size:13px}.up{color:#3ccf7a}.dn{color:#ff6b6b}
+.row{display:flex;justify-content:space-between;padding:3px 0;font-size:15px}
+.bar{height:10px;border-radius:5px;background:#ff6b6b;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;width:0;background:#3ccf7a}
+#signal{font-size:28px;font-weight:700;text-align:center}
+input,button{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin-top:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
+button{background:#d4a017;color:#111;border:0;font-weight:600}
+a{color:#d4a017}
+</style>
+</head>
+<body>
+<main>
+<h1>XAUUSD Gold Analyzer</h1>
+<div class="m" id="status">Enter your API key to start.</div>
+
+<div class="c" id="setup">
+  <h2>Data key</h2>
+  <div class="m">Get a free key at <a href="https://twelvedata.com" target="_blank" rel="noopener">twelvedata.com</a>. It is saved on this phone only.</div>
+  <input id="key" placeholder="Paste API key here" autocomplete="off" autocapitalize="off">
+  <button id="save">Start</button>
+</div>
+
+<div class="c">
+  <div id="signal">WAIT</div>
+  <div class="m" id="why" style="text-align:center">No data yet</div>
+  <div class="row"><span>Last price</span><b id="price">-</b></div>
+</div>
+
+<div class="c" id="m15"></div>
+<div class="c" id="m1"></div>
+
+<div class="c">
+  <h2>Levels (last 32 M15 candles)</h2>
+  <div class="row"><span>Resistance (high)</span><b class="dn" id="res">-</b></div>
+  <div class="row"><span>Support (low)</span><b class="up" id="sup">-</b></div>
+</div>
+
+<button id="change">Change API key</button>
+<p class="m">Percentages count past closed candles. They are not the chance of the next move. Prices come from Twelve Data and can differ from Exness. Check MT5 before any trade. Not financial advice.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(){ try { return localStorage.getItem('tdkey') || '' } catch(e) { return '' } },
+  set(v){ try { localStorage.setItem('tdkey', v) } catch(e) {} }
+};
+let key = store.get(), m1 = null, m15 = null, last15 = 0, busy = false, timer = null;
+
+async function load(interval){
+  const url = 'https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=' + interval +
+    '&outputsize=120&timezone=UTC&apikey=' + encodeURIComponent(key);
+  const data = await (await fetch(url, {cache:'no-store'})).json();
+  if (!Array.isArray(data.values)) throw new Error(data.message || 'No data returned');
+  return data.values.map(v => ({
+    t: Date.parse(v.datetime.replace(' ', 'T') + 'Z'),
+    o: +v.open, h: +v.high, l: +v.low, c: +v.close
+  })).reverse();
+}
+
+function ema(values, n){
+  const k = 2 / (n + 1);
+  return values.reduce((e, v) => v * k + e * (1 - k));
+}
+
+function analyze(candles, minutes, count){
+  const closed = candles.filter(c => c.t + minutes * 60000 <= Date.now());
+  const set = closed.slice(-count);
+  const up = set.filter(c => c.c > c.o).length;
+  const down = set.filter(c => c.c < c.o).length;
+  const pct = up + down ? Math.round(up / (up + down) * 100) : 50;
+  const closes = closed.map(c => c.c);
+  const fast = ema(closes, 9), slow = ema(closes, 21), price = closes[closes.length - 1];
+  const dir = fast > slow && price > slow ? 'UP' : fast < slow && price < slow ? 'DOWN' : 'SIDEWAYS';
+  const end = closed[closed.length - 1].t + minutes * 60000;
+  return {set, up, down, pct, dir, price, end};
+}
+
+function card(id, title, a){
+  const color = a.dir === 'UP' ? 'up' : a.dir === 'DOWN' ? 'dn' : '';
+  $(id).innerHTML = `<h2>${title}</h2>
+    <div class="row"><span class="up">Up ${a.up} (${a.pct}%)</span><span class="dn">Down ${a.down} (${100 - a.pct}%)</span></div>
+    <div class="bar"><i style="width:${a.pct}%"></i></div>
+    <div class="row"><span>Trend (EMA 9/21)</span><b class="${color}">${a.dir}</b></div>
+    <div class="m">Last ${a.set.length} closed candles</div>`;
+}
+
+function render(){
+  const a = analyze(m15, 15, 32), b = analyze(m1, 1, 60);
+  card('m15', 'M15: main direction', a);
+  card('m1', 'M1: entry timing', b);
+  $('price').textContent = b.price.toFixed(2);
+  $('res').textContent = Math.max(...a.set.map(c => c.h)).toFixed(2);
+  $('sup').textContent = Math.min(...a.set.map(c => c.l)).toFixed(2);
+
+  const old = Date.now() - b.end > 5 * 60000;
+  let signal = 'WAIT', why = 'M15 and M1 do not agree', color = '';
+  if (old) why = 'Data is old. The market may be closed.';
+  else if (a.dir === 'UP' && b.dir === 'UP' && b.pct >= 55) { signal = 'LOOK FOR BUY'; why = 'M15 and M1 both point up'; color = 'up'; }
+  else if (a.dir === 'DOWN' && b.dir === 'DOWN' && b.pct <= 45) { signal = 'LOOK FOR SELL'; why = 'M15 and M1 both point down'; color = 'dn'; }
+  $('signal').textContent = signal;
+  $('signal').className = color;
+  $('why').textContent = why;
+  $('status').textContent = 'Latest candle closed: ' + new Date(b.end).toLocaleString();
+}
+
+async function refresh(){
+  if (!key || busy || document.hidden) return;
+  busy = true;
+  try {
+    m1 = await load('1min');
+    if (!m15 || Date.now() - last15 > 5 * 60000) { m15 = await load('15min'); last15 = Date.now(); }
+    render();
+  } catch (e) {
+    $('signal').textContent = 'WAIT';
+    $('signal').className = '';
+    $('why').textContent = 'Could not update';
+    $('status').textContent = 'Error: ' + e.message;
+  }
+  busy = false;
+}
+
+function start(){
+  $('setup').hidden = !!key;
+  if (!key) return;
+  $('status').textContent = 'Loading...';
+  refresh();
+  clearInterval(timer);
+  timer = setInterval(refresh, 60000);
+}
+
+$('save').onclick = () => { key = $('key').value.trim(); store.set(key); m15 = null; start(); };
+$('change').onclick = () => { $('setup').hidden = false; $('key').focus(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+start();
+</script>
+</body>
+</html>
