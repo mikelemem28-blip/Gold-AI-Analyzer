@@ -16,18 +16,23 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
 .bar{height:10px;border-radius:5px;background:#ff6b6b;overflow:hidden;margin:6px 0}
 .bar i{display:block;height:100%;width:0;background:#3ccf7a}
 #signal{font-size:28px;font-weight:700;text-align:center}
-input,button,select{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin-top:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
+input,button{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin-top:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
 button{background:#d4a017;color:#111;border:0;font-weight:600}
 a{color:#d4a017}
+#chart{height:380px}
+.tabs{display:flex;gap:8px}
+.tabs button{background:#1d1d1f;color:#eee;border:1px solid #444}
+.tabs button.on{background:#d4a017;color:#111;border-color:#d4a017}
 </style>
 </head>
 <body>
 <main>
 <h1>Market Analyzer</h1>
-<select id="symbol" aria-label="Market">
-  <option value="XAU/USD">XAUUSD (Gold)</option>
-  <option value="BTC/USD">BTCUSD (Bitcoin)</option>
-</select>
+<div class="tabs">
+  <button data-symbol="XAU/USD">GOLD (XAUUSD)</button>
+  <button data-symbol="BTC/USD">BITCOIN (BTCUSD)</button>
+</div>
+<input type="hidden" id="symbol" value="XAU/USD">
 <div class="m" id="status">Enter your API key to start.</div>
 
 <div class="c" id="setup">
@@ -41,6 +46,12 @@ a{color:#d4a017}
   <div id="signal">WAIT</div>
   <div class="m" id="why" style="text-align:center">No data yet</div>
   <div class="row"><span>Last price</span><b id="price">-</b></div>
+</div>
+
+<div class="c">
+  <h2>Live chart</h2>
+  <div class="tradingview-widget-container" id="chart"></div>
+  <div class="m">Chart by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a>. Its price can differ slightly from the numbers here.</div>
 </div>
 
 <div class="c" id="m15"></div>
@@ -155,15 +166,36 @@ function start(){
 }
 
 $('save').onclick = () => { key = $('key').value.trim(); store.set(key); m15 = null; start(); };
-$('symbol').onchange = () => {
-  try { localStorage.setItem('symbol', $('symbol').value) } catch(e) {}
+function showChart(symbol){
+  const box = document.createElement('div');
+  box.className = 'tradingview-widget-container__widget';
+  box.style.height = '100%';
+  const script = document.createElement('script');
+  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+  script.async = true;
+  script.textContent = JSON.stringify({
+    symbol: symbol === 'BTC/USD' ? 'BITSTAMP:BTCUSD' : 'OANDA:XAUUSD',
+    interval: '1', timezone: 'Asia/Singapore', theme: 'dark', style: '1',
+    autosize: true, allow_symbol_change: false
+  });
+  $('chart').replaceChildren(box, script);
+}
+const tabs = document.querySelectorAll('.tabs button');
+function choose(symbol){
+  $('symbol').value = symbol;
+  tabs.forEach(t => { const on = t.dataset.symbol === symbol; t.className = on ? 'on' : ''; t.setAttribute('aria-pressed', on); });
+  try { localStorage.setItem('symbol', symbol) } catch(e) {}
+  showChart(symbol);
   m15 = null;
-  $('signal').textContent = 'WAIT'; $('signal').className = ''; $('why').textContent = 'Loading...';
+  $('signal').textContent = 'WAIT'; $('signal').className = ''; $('why').textContent = key ? 'Loading...' : 'No data yet';
   $('price').textContent = $('res').textContent = $('sup').textContent = '-';
   $('m15').innerHTML = $('m1').innerHTML = '';
   refresh();
-};
-try { if (localStorage.getItem('symbol') === 'BTC/USD') $('symbol').value = 'BTC/USD' } catch(e) {}
+}
+tabs.forEach(t => t.onclick = () => choose(t.dataset.symbol));
+let saved = 'XAU/USD';
+try { if (localStorage.getItem('symbol') === 'BTC/USD') saved = 'BTC/USD' } catch(e) {}
+choose(saved);
 $('change').onclick = () => { $('setup').hidden = false; $('key').focus(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 start();
