@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gold Analyzer">
-<title>Gold Analyzer</title>
+<title>Market Analyzer</title>
 <style>
 body{margin:0;background:#111;color:#eee;font-family:-apple-system,sans-serif}
 main{max-width:460px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px 32px}
@@ -16,14 +16,18 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
 .bar{height:10px;border-radius:5px;background:#ff6b6b;overflow:hidden;margin:6px 0}
 .bar i{display:block;height:100%;width:0;background:#3ccf7a}
 #signal{font-size:28px;font-weight:700;text-align:center}
-input,button{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin-top:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
+input,button,select{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin-top:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
 button{background:#d4a017;color:#111;border:0;font-weight:600}
 a{color:#d4a017}
 </style>
 </head>
 <body>
 <main>
-<h1>XAUUSD Gold Analyzer</h1>
+<h1>Market Analyzer</h1>
+<select id="symbol" aria-label="Market">
+  <option value="XAU/USD">XAUUSD (Gold)</option>
+  <option value="BTC/USD">BTCUSD (Bitcoin)</option>
+</select>
 <div class="m" id="status">Enter your API key to start.</div>
 
 <div class="c" id="setup">
@@ -53,14 +57,19 @@ a{color:#d4a017}
 </main>
 <script>
 const $ = id => document.getElementById(id);
+function goldClosed(){
+  const p = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', weekday:'short', hour:'numeric', hourCycle:'h23'}).formatToParts(new Date());
+  const day = p.find(x => x.type === 'weekday').value, hour = +p.find(x => x.type === 'hour').value;
+  return day === 'Sat' || (day === 'Fri' && hour >= 17) || (day === 'Sun' && hour < 18);
+}
 const store = {
   get(){ try { return localStorage.getItem('tdkey') || '' } catch(e) { return '' } },
   set(v){ try { localStorage.setItem('tdkey', v) } catch(e) {} }
 };
 let key = store.get(), m1 = null, m15 = null, last15 = 0, busy = false, timer = null;
 
-async function load(interval){
-  const url = 'https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=' + interval +
+async function load(symbol, interval){
+  const url = 'https://api.twelvedata.com/time_series?symbol=' + symbol + '&interval=' + interval +
     '&outputsize=120&timezone=UTC&apikey=' + encodeURIComponent(key);
   const data = await (await fetch(url, {cache:'no-store'})).json();
   if (!Array.isArray(data.values)) throw new Error(data.message || 'No data returned');
@@ -107,7 +116,8 @@ function render(){
 
   const old = Date.now() - b.end > 5 * 60000;
   let signal = 'WAIT', why = 'M15 and M1 do not agree', color = '';
-  if (old) why = 'Data is old. The market may be closed.';
+  if ($('symbol').value === 'XAU/USD' && goldClosed()) why = 'Gold market is closed for the weekend.';
+  else if (old) why = 'Data is old. The market may be closed.';
   else if (a.dir === 'UP' && b.dir === 'UP' && b.pct >= 55) { signal = 'LOOK FOR BUY'; why = 'M15 and M1 both point up'; color = 'up'; }
   else if (a.dir === 'DOWN' && b.dir === 'DOWN' && b.pct <= 45) { signal = 'LOOK FOR SELL'; why = 'M15 and M1 both point down'; color = 'dn'; }
   $('signal').textContent = signal;
@@ -119,10 +129,12 @@ function render(){
 async function refresh(){
   if (!key || busy || document.hidden) return;
   busy = true;
+  const symbol = $('symbol').value;
   try {
-    m1 = await load('1min');
-    if (!m15 || Date.now() - last15 > 5 * 60000) { m15 = await load('15min'); last15 = Date.now(); }
-    render();
+    const fresh1 = await load(symbol, '1min');
+    let fresh15 = m15;
+    if (!m15 || Date.now() - last15 > 5 * 60000) { fresh15 = await load(symbol, '15min'); last15 = Date.now(); }
+    if (symbol === $('symbol').value) { m1 = fresh1; m15 = fresh15; render(); }
   } catch (e) {
     $('signal').textContent = 'WAIT';
     $('signal').className = '';
@@ -130,6 +142,7 @@ async function refresh(){
     $('status').textContent = 'Error: ' + e.message;
   }
   busy = false;
+  if (symbol !== $('symbol').value) { m15 = null; refresh(); }
 }
 
 function start(){
@@ -142,6 +155,15 @@ function start(){
 }
 
 $('save').onclick = () => { key = $('key').value.trim(); store.set(key); m15 = null; start(); };
+$('symbol').onchange = () => {
+  try { localStorage.setItem('symbol', $('symbol').value) } catch(e) {}
+  m15 = null;
+  $('signal').textContent = 'WAIT'; $('signal').className = ''; $('why').textContent = 'Loading...';
+  $('price').textContent = $('res').textContent = $('sup').textContent = '-';
+  $('m15').innerHTML = $('m1').innerHTML = '';
+  refresh();
+};
+try { if (localStorage.getItem('symbol') === 'BTC/USD') $('symbol').value = 'BTC/USD' } catch(e) {}
 $('change').onclick = () => { $('setup').hidden = false; $('key').focus(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 start();
